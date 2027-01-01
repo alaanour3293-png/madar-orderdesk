@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order desk</title>
+<style>
+  :root{--accent:#2f6df6;--accent2:#22c3a6;--bg:#0b1020;--panel:#121a30;--panel2:#0f1729;--line:#22304f;--text:#e8edf7;--muted:#93a1bd;--ok:#22c3a6;--warn:#f0b429;--bad:#ff8080}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,#16244a 0%,var(--bg) 55%);color:var(--text);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+  .wrap{max-width:1220px;margin:0 auto;padding:20px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 18px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700}
+  .mark{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-weight:800;color:#07101f;background:linear-gradient(135deg,var(--accent),var(--accent2))}
+  .who{font-size:12px;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:1fr 1.05fr;gap:16px}
+  @media(max-width:960px){.grid{grid-template-columns:1fr}}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:0 0 10px;font-weight:600}
+  .msg{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;background:#0d1526;cursor:pointer}
+  .msg.on{border-color:var(--accent);background:#131f3d}
+  .msg .from{font-size:12px;color:var(--accent2)}
+  .msg p{margin:3px 0 0;font-size:13px;color:#d5dff2}
+  .pill{font-size:11px;padding:2px 7px;border-radius:999px;border:1px solid #2b3d6b;color:#bcd0f0}
+  .step{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:7px;background:#0d1526;font-size:12.5px}
+  .step .tool{color:var(--accent2);font-family:ui-monospace,Menlo,monospace;font-weight:700}
+  .step .res{color:#a9b8d6;font-family:ui-monospace,Menlo,monospace;font-size:11px;word-break:break-word;margin-top:3px}
+  .act{background:#0b1a22;border:1px solid #1b4a44;border-radius:10px;padding:10px;margin:8px 0;font-size:13px}
+  .reply{white-space:pre-wrap;background:#0d1526;border:1px dashed var(--line);border-radius:10px;padding:10px;font-size:13px;color:#d5dff2}
+  button{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#07101f;border:0;border-radius:10px;padding:9px 14px;font-weight:700;cursor:pointer;font-size:13px}
+  button.ghost{background:#101a30;color:#cfd9ee;border:1px solid var(--line)}
+  button:disabled{opacity:.5;cursor:progress}
+  input{width:100%;background:#0a1120;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:8px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{text-align:left;color:var(--muted);font-weight:600;border-bottom:1px solid var(--line);padding:5px 4px}
+  td{padding:5px 4px;border-bottom:1px solid #1a2440;color:#cfd9ee}
+  .muted{color:var(--muted);font-size:12px}
+  .err{color:var(--bad);font-size:13px}
+  .ok{color:var(--ok);font-size:13px}
+  footer{margin-top:18px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><div class="mark">O</div><span>Order desk</span></div>
+    <div class="who" id="who">Not signed in</div>
+  </header>
+
+  <div id="login">
+    <div class="card" style="max-width:420px">
+      <h2>Sign in</h2>
+      <input id="slug" placeholder="organisation (e.g. northwind)">
+      <input id="key" placeholder="access key" type="password">
+      <button id="signin">Open the desk</button>
+      <div id="loginErr" class="err"></div>
+    </div>
+  </div>
+
+  <div id="app" style="display:none">
+    <div class="grid">
+      <div>
+        <section class="card">
+          <h2>Inbox</h2>
+          <div id="inbox"></div>
+        </section>
+        <section class="card">
+          <h2>Records</h2>
+          <div id="records"></div>
+        </section>
+      </div>
+      <div>
+        <section class="card">
+          <h2>Proposal · nothing is written until you approve</h2>
+          <div id="proposal"><div class="muted">Pick a message and run the agent.</div></div>
+        </section>
+        <section class="card">
+          <h2>Audit trail</h2>
+          <div id="audit"></div>
+        </section>
+      </div>
+    </div>
+    <footer id="foot"></footer>
+  </div>
+</div>
+<script>
+const S = { org: '', key: '', messages: [], proposals: [], selected: null, proposal: null };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m]));
+const api = (path, opts = {}) => fetch(path, {
+  ...opts,
+  headers: { 'content-type': 'application/json', 'x-org': S.org, 'x-key': S.key, ...(opts.headers || {}) },
+}).then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; });
+
+$('signin').onclick = async () => {
+  S.org = $('slug').value.trim(); S.key = $('key').value.trim();
+  $('loginErr').textContent = '';
+  try {
+    const d = await api('/api/session', { method: 'POST' });
+    localStorage.setItem('od_org', S.org); localStorage.setItem('od_key', S.key);
+    $('login').style.display = 'none'; $('app').style.display = 'block';
+    $('who').textContent = d.org.name;
+    $('foot').innerHTML = 'Email-in address for this organisation: POST to <b>/api/inbound</b> with token <b>' + esc(d.org.inbound_token) + '</b>. Anything sent there lands in the inbox below.';
+    load();
+  } catch (e) { $('loginErr').textContent = e.message; }
+};
+
+async function load() {
+  const [inbox, recs] = await Promise.all([api('/api/inbox'), api('/api/records')]);
+  S.messages = inbox.messages; S.proposals = inbox.proposals;
+  renderInbox(); renderRecords(recs); renderAudit(recs.audit);
+}
+
+function renderInbox() {
+  $('inbox').innerHTML = S.messages.length ? S.messages.map(m => {
+    const p = S.proposals.find(x => x.message_id === m.id);
+    return '<div class="msg' + (S.selected === m.id ? ' on' : '') + '" data-id="' + m.id + '">' +
+      '<div class="from">' + esc(m.from_name || 'unknown') + ' &lt;' + esc(m.from_email || '') + '&gt; ' +
+      '<span class="pill">' + esc(m.status) + '</span>' + (p ? ' <span class="pill">proposal ' + esc(p.status) + '</span>' : '') + '</div>' +
+      '<p>' + esc(m.body.slice(0, 180)) + '</p></div>';
+  }).join('') : '<div class="muted">No messages yet. Send one to the inbound address below.</div>';
+  [...document.querySelectorAll('.msg')].forEach(el => el.onclick = () => selectMessage(el.dataset.id));
+}
+
+function selectMessage(id) {
+  S.selected = id; renderInbox();
+  const p = S.proposals.find(x => x.message_id === id);
+  if (p) renderProposal(p); else runAgent(id);
+}
+
+async function runAgent(id) {
+  $('proposal').innerHTML = '<div class="muted">The agent is reading the message and the records…</div>';
+  try {
+    const d = await api('/api/agent', { method: 'POST', body: JSON.stringify({ message_id: id }) });
+    renderProposal({ ...d.proposal, message_id: id });
+    load();
+  } catch (e) { $('proposal').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+
+function renderProposal(p) {
+  S.proposal = p;
+  const a = p.actions || {};
+  const items = (a.items || []).map(i => '<tr><td>' + esc(i.sku) + '</td><td>' + esc(i.name) + '</td><td>' + i.qty + '</td><td>$' + i.price + '</td></tr>').join('');
+  const steps = (p.trace || []).map(s => '<div class="step"><b>' + s.step + '.</b> <span class="tool">' + esc(s.tool) + '</span>' +
+    (s.thought ? '<div>' + esc(s.thought) + '</div>' : '') +
+    (s.args ? '<div class="res">' + esc(JSON.stringify(s.args)).slice(0, 300) + '</div>' : '') +
+    (s.result ? '<div class="res">→ ' + esc(JSON.stringify(s.result)).slice(0, 300) + '</div>' : '') + '</div>').join('');
+  $('proposal').innerHTML =
+    '<div class="muted" style="margin-bottom:6px">Agent run · ' + (p.trace || []).length + ' steps</div>' + steps +
+    '<div class="act"><b>Proposed work</b>' + (a.customer_name ? '<div>Customer: ' + esc(a.customer_name) + '</div>' : '<div>No customer matched</div>') +
+    (items ? '<table style="margin-top:6px"><tr><th>SKU</th><th>Item</th><th>Qty</th><th>Price</th></tr>' + items + '</table>' : '') +
+    '<div style="margin-top:6px">Total: <b>$' + (a.total || 0) + '</b></div></div>' +
+    '<div class="reply">' + esc(p.reply || '(no reply drafted)') + '</div>' +
+    '<div style="margin-top:10px;display:flex;gap:8px">' +
+    '<button id="approve"' + (p.status && p.status !== 'pending' ? ' disabled' : '') + '>Approve and create the order</button>' +
+    '<button id="reject" class="ghost"' + (p.status && p.status !== 'pending' ? ' disabled' : '') + '>Reject</button></div>' +
+    '<div id="decisionMsg" class="muted" style="margin-top:8px">' + (p.status ? 'Status: ' + esc(p.status) : '') + '</div>';
+  if ($('approve')) $('approve').onclick = () => decide('approve');
+  if ($('reject')) $('reject').onclick = () => decide('reject');
+}
+
+async function decide(decision) {
+  if (!S.proposal || !S.proposal.id) return;
+  $('approve').disabled = true; $('reject').disabled = true;
+  try {
+    const d = await api('/api/approve', { method: 'POST', body: JSON.stringify({ proposal_id: S.proposal.id, decision }) });
+    $('decisionMsg').innerHTML = '<span class="ok">' + (d.order ? 'Order ' + esc(d.order) + ' created.' : 'Proposal rejected.') + '</span>';
+    await load();
+  } catch (e) { $('decisionMsg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+}
+
+function renderRecords(r) {
+  $('records').innerHTML =
+    '<table><tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th></tr>' +
+    (r.orders.length ? r.orders.map(o => '<tr><td>' + esc(o.ref) + '</td><td>' + esc(o.customer || '') + '</td><td>$' + o.total + '</td><td>' + esc(o.status) + '</td></tr>').join('') : '<tr><td colspan="4" class="muted">No orders yet</td></tr>') +
+    '</table><div style="height:10px"></div><table><tr><th>SKU</th><th>Product</th><th>Price</th><th>Stock</th></tr>' +
+    r.products.map(p => '<tr><td>' + esc(p.sku) + '</td><td>' + esc(p.name) + '</td><td>$' + p.price + '</td><td>' + p.stock + '</td></tr>').join('') + '</table>';
+}
+
+function renderAudit(rows) {
+  $('audit').innerHTML = rows.length ? '<table>' + rows.map(a =>
+    '<tr><td>' + new Date(a.created_at).toLocaleTimeString() + '</td><td>' + esc(a.actor) + '</td><td>' + esc(a.action) + '</td><td class="muted">' + esc(JSON.stringify(a.detail)).slice(0, 90) + '</td></tr>').join('') + '</table>'
+    : '<div class="muted">Nothing yet.</div>';
+}
+
+const so = localStorage.getItem('od_org'), sk = localStorage.getItem('od_key');
+if (so && sk) { $('slug').value = so; $('key').value = sk; $('signin').click(); }
+</script>
+</body>
+</html>
